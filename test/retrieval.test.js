@@ -3,18 +3,20 @@ import assert from 'node:assert/strict';
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
+import os from 'node:os';
+import { cleanupTempDir } from './helpers/cleanup.js';
 
-const tempDir = fs.mkdtempSync(path.join('/tmp/opencode', 'peaceai-retrieval-'));
+const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'peaceai-retrieval-'));
 process.env.PEACEAI_DATA_DIR = tempDir;
 
 const { ocrAvailability } = await import('../src/lib/ocr.js');
 const { rerank } = await import('../src/lib/providers.js');
-const { rerankConfig } = await import('../src/lib/rag.js');
+const { rerankConfig, rewriteQueryWithHyDE, hydeConfig } = await import('../src/lib/rag.js');
 const { insert, closeStore } = await import('../src/lib/store.js');
 
-test.after(() => {
+test.after(async () => {
   closeStore();
-  fs.rmSync(tempDir, { recursive: true, force: true });
+  await cleanupTempDir(tempDir);
 });
 
 test('OCR availability is reported without requiring system binaries', () => {
@@ -54,4 +56,39 @@ test('rerankConfig only activates when both provider and model are configured', 
   assert.equal(rerankConfig('ten_1', { rerankProviderId: 'prv_1', rerankModel: 'cross-encoder' }).provider.id, provider.id);
   assert.equal(rerankConfig('ten_1', { rerankProviderId: 'prv_1' }), null);
   assert.equal(rerankConfig('ten_2', { rerankProviderId: 'prv_1', rerankModel: 'x' }), null);
+});
+
+test('hydeConfig activates only with provider and model; rewrite falls back on failure', async () => {
+  const server = http.createServer(async (req, res) => {
+    const chunks = [];
+    for await (const chunk of req) chunks.push(chunk);
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ choices: [{ message: { content: 'Mitochondria are the powerhouse of the cell.' } }] }));
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  try {
+    const provider = insert('providers', {
+      id: 'prv_hyde', tenantId: 'ten_1', name: 'HyDE', kind: 'openai',
+      baseUrl: `http://127.0.0.1:${server.address().port}/v1`, enabled: true,
+    });
+    const agent = { hydeProviderId: provider.id, hydeModel: 'mock-model' };
+    assert.equal(hydeConfig('ten_1', agent).provider.id, provider.id);
+    assert.equal(hydeConfig('ten_1', { hydeProviderId: provider.id }), null);
+    assert.equal(hydeConfig('ten_2', agent), null);
+
+    const rewritten = await rewriteQueryWithHyDE('ten_1', agent, 'what powers the cell');
+    assert.match(rewritten, /what powers the cell/);
+    assert.match(rewritten, /powerhouse of the cell/);
+
+    // A failing provider must not break retrieval: original query is returned.
+    const dead = insert('providers', {
+      id: 'prv_dead', tenantId: 'ten_1', name: 'Dead', kind: 'openai',
+      baseUrl: 'http://127.0.0.1:9/v1', enabled: true,
+    });
+    assert.equal(await rewriteQueryWithHyDE('ten_1', { hydeProviderId: dead.id, hydeModel: 'm' }, 'question'), 'question');
+    assert.equal(await rewriteQueryWithHyDE('ten_1', { hydeProviderId: 'prv_missing', hydeModel: 'm' }, 'question'), 'question');
+    assert.equal(await rewriteQueryWithHyDE('ten_1', {}, 'question'), 'question');
+  } finally {
+    server.close();
+  }
 });

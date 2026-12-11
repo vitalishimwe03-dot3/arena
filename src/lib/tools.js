@@ -232,16 +232,38 @@ export async function executeToolCall(tenantId, call) {
 
     if (call.name === 'run_command') {
       const command = String(args.command || '');
-      const cmdArgs = Array.isArray(args.args) ? args.args.map(String) : [];
+      let cmdArgs = Array.isArray(args.args) ? args.args.map(String) : [];
       if (!['ls', 'pwd', 'git', 'node', 'npm', 'cat'].includes(command)) {
         throw new ApiError(400, `Command "${command}" is not allowlisted`, 'command_not_allowed');
       }
-      if (command === 'git' && !['status', 'diff', 'log', 'show', 'branch', 'remote'].includes(cmdArgs[0])) {
-        throw new ApiError(400, 'Only read-only git subcommands are allowed', 'command_not_allowed');
+      if (command === 'git') {
+        // Subcommand-only checks are not enough: `git remote add` or
+        // `git branch -d` would modify the repo. Allow read-only forms only.
+        const sub = String(cmdArgs[0] || '');
+        const gitArgs = cmdArgs.slice(1);
+        const writeFlags = gitArgs.some((arg) => ['--output', '-o'].includes(arg) || arg.startsWith('--output='));
+        const readOnly = !writeFlags && (
+          (sub === 'status' || sub === 'diff' || sub === 'log' || sub === 'show')
+          || (sub === 'branch' && (gitArgs.length === 0 || gitArgs.every((arg) => ['--list', '-l', '--all', '-a'].includes(arg))))
+          || (sub === 'remote' && (gitArgs.length === 0 || gitArgs.every((arg) => ['-v', '--verbose'].includes(arg)))));
+        if (!readOnly) throw new ApiError(400, 'Only read-only git commands are allowed', 'command_not_allowed');
       }
       if (command === 'cat') {
         if (cmdArgs.length !== 1) throw new ApiError(400, 'cat accepts exactly one path', 'validation_error');
         cmdArgs[0] = path.relative(root, resolveSafe(root, cmdArgs[0]));
+      }
+      if (command === 'ls') {
+        // Every path argument must resolve inside the sandbox — otherwise
+        // `ls /etc` would list arbitrary host directories.
+        const flags = cmdArgs.filter((arg) => arg.startsWith('-'));
+        const paths = cmdArgs.filter((arg) => !arg.startsWith('-'))
+          .map((arg) => path.relative(root, resolveSafe(root, arg)))
+          .filter(Boolean); // "." resolves to "" — omit it (same as no path)
+        cmdArgs = [...flags, ...paths];
+      }
+      if (command === 'pwd') {
+        // pwd ignores arguments; reject anything that could change behaviour.
+        if (cmdArgs.length) throw new ApiError(400, 'pwd does not accept arguments', 'validation_error');
       }
       if (command === 'node' && !['--version', '-v'].includes(cmdArgs[0])) {
         throw new ApiError(400, 'Only node --version is allowed', 'command_not_allowed');

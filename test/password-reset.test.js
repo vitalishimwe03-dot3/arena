@@ -2,9 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import os from 'node:os';
+import { cleanupTempDir } from './helpers/cleanup.js';
 import { pathToFileURL } from 'node:url';
 
-const tempDir = fs.mkdtempSync(path.join('/tmp/opencode', 'peaceai-reset-'));
+const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'peaceai-reset-'));
 process.env.PEACEAI_DATA_DIR = tempDir;
 process.env.COOKIE_SECURE = 'false';
 process.env.PEACEAI_PUBLIC_URL = 'http://peaceai.test';
@@ -38,10 +40,10 @@ test.beforeEach(() => {
   capture.resetMailCapture();
 });
 
-test.after(() => {
+test.after(async () => {
   server.close();
   closeStore();
-  fs.rmSync(tempDir, { recursive: true, force: true });
+  await cleanupTempDir(tempDir);
 });
 
 function extractToken(message) {

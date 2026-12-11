@@ -2,12 +2,15 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import os from 'node:os';
+import { cleanupTempDir } from './helpers/cleanup.js';
 import { client, startMockProvider } from './helpers/mock-provider.js';
 
-const tempDir = fs.mkdtempSync(path.join('/tmp/opencode', 'peaceai-ext-'));
+const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'peaceai-ext-'));
 process.env.PEACEAI_DATA_DIR = tempDir;
 
 const { createApp } = await import('../src/server.js');
+const { closeStore } = await import('../src/lib/store.js');
 const { rateLimit, clearRateLimits } = await import('../src/lib/ratelimit.js');
 const { normalizeUsage, estimateCost } = await import('../src/lib/usage.js');
 const mock = await startMockProvider();
@@ -17,10 +20,11 @@ const server = await new Promise((resolve) => {
 });
 const base = `http://127.0.0.1:${server.address().port}`;
 
-test.after(() => {
+test.after(async () => {
   server.close();
   mock.server.close();
-  fs.rmSync(tempDir, { recursive: true, force: true });
+  closeStore();
+  await cleanupTempDir(tempDir);
 });
 
 test('usage normalization and cost estimate handle both provider shapes', () => {

@@ -1,5 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import os from 'node:os';
 import { chunkText } from '../src/lib/files.js';
 import { cosine } from '../src/lib/rag.js';
 import { resolveSafe, requiresApproval } from '../src/lib/tools.js';
@@ -22,8 +25,8 @@ test('cosine similarity handles identical, orthogonal and invalid vectors', () =
 });
 
 test('resolveSafe blocks traversal, hidden paths and absolute paths', () => {
-  const root = '/tmp/peaceai-sandbox';
-  assert.equal(resolveSafe(root, 'src/app.js'), `${root}/src/app.js`);
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'peaceai-sandbox-'));
+  assert.equal(resolveSafe(root, 'src/app.js'), path.join(root, 'src', 'app.js'));
   assert.equal(resolveSafe(root), root);
   assert.throws(() => resolveSafe(root, '../secret'), /not allowed/);
   assert.throws(() => resolveSafe(root, '.env'), /not allowed/);

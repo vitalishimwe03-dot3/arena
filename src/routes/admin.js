@@ -10,6 +10,8 @@ import { extractText, isSupportedFile } from '../lib/files.js';
 import { indexDocument } from '../lib/rag.js';
 import { AGENT_TEMPLATES } from '../lib/agents.js';
 import { guestConfig } from '../lib/guest.js';
+import { clearCache } from '../lib/semantic-cache.js';
+import { OAUTH_PROVIDERS, storeProviderConfig, getProviderConfig } from '../lib/oauth2.js';
 
 export const adminRouter = Router();
 adminRouter.use(requireAdmin);
@@ -58,6 +60,10 @@ function agentFields(body, tenantId) {
   if (rerankProviderId && !find('providers', (p) => p.id === rerankProviderId && p.tenantId === tenantId)) {
     fail(400, 'Selected reranker provider does not exist', 'validation_error');
   }
+  const hydeProviderId = body.hydeProviderId || null;
+  if (hydeProviderId && !find('providers', (p) => p.id === hydeProviderId && p.tenantId === tenantId)) {
+    fail(400, 'Selected HyDE provider does not exist', 'validation_error');
+  }
   const knowledgeBaseIds = Array.isArray(body.knowledgeBaseIds) ? body.knowledgeBaseIds : [];
   for (const kbId of knowledgeBaseIds) {
     if (!find('knowledgeBases', (kb) => kb.id === kbId && kb.tenantId === tenantId)) {
@@ -74,14 +80,18 @@ function agentFields(body, tenantId) {
     persona: optionalString(body.persona, 'You are PeaceAi, a helpful assistant.'),
     providerId,
     model: optionalString(body.model),
+    summaryModel: optionalString(body.summaryModel),
     embeddingProviderId,
     embeddingModel: optionalString(body.embeddingModel),
     rerankProviderId,
     rerankModel: optionalString(body.rerankModel).slice(0, 200),
+    hydeProviderId,
+    hydeModel: optionalString(body.hydeModel).slice(0, 200),
     knowledgeBaseIds,
     generation: {
       temperature: clampNumber(body.generation?.temperature, 0, 2, 0.6),
       maxTokens: Math.round(clampNumber(body.generation?.maxTokens, 128, 32000, 2048)),
+      responseFormat: body.generation?.responseFormat || null,
     },
     tools: { enabled, approvalRequired: body.tools?.approvalRequired !== false },
     visibility: ['tenant', 'link'].includes(body.visibility) ? body.visibility : 'tenant',
@@ -298,6 +308,8 @@ adminRouter.put('/agents/:id', (req, res) => {
   const existing = find('agents', (a) => a.id === req.params.id && a.tenantId === req.tenant.id);
   if (!existing) fail(404, 'Agent not found', 'not_found');
   const agent = update('agents', existing.id, agentFields(req.body || {}, req.tenant.id));
+  // Persona/model changes can change answers: drop this agent's cached replies.
+  clearCache(req.tenant.id, agent.id);
   logAudit(req.tenant.id, req.user.id, 'agent.update', { agentId: agent.id });
   res.json({ agent });
 });
@@ -306,6 +318,7 @@ adminRouter.delete('/agents/:id', (req, res) => {
   const existing = find('agents', (a) => a.id === req.params.id && a.tenantId === req.tenant.id);
   if (!existing) fail(404, 'Agent not found', 'not_found');
   remove('agents', (a) => a.id === existing.id);
+  clearCache(req.tenant.id, existing.id);
   logAudit(req.tenant.id, req.user.id, 'agent.delete', { agentId: existing.id });
   res.json({ ok: true });
 });
@@ -405,6 +418,127 @@ adminRouter.put('/guest-access', (req, res) => {
   req.tenant.guestAccess = guestAccess;
   logAudit(req.tenant.id, req.user.id, 'tenant.guest_access', guestAccess);
   res.json({ guestAccess, tenant });
+});
+
+/* -------------------------------- OAuth2 providers -------------------------------- */
+
+function publicOAuthProvider(config, providerId) {
+  const defaultConfig = OAUTH_PROVIDERS[providerId] || {};
+  return {
+    id: providerId,
+    name: config.name || defaultConfig.name || providerId,
+    icon: config.icon || defaultConfig.icon || providerId,
+    enabled: config.enabled !== false,
+    clientId: config.clientId || '',
+    redirectUris: config.redirectUris || [],
+    scopes: config.scopes || defaultConfig.scopes || [],
+    createdAt: config.createdAt,
+  };
+}
+
+adminRouter.get('/oauth-providers', (req, res) => {
+  const providers = req.tenant.oauthProviders || {};
+  const result = Object.entries(providers).map(([id, config]) => publicOAuthProvider(config, id));
+  // Also include available but unconfigured providers
+  for (const [id, defaultConfig] of Object.entries(OAUTH_PROVIDERS)) {
+    if (!providers[id]) {
+      result.push({
+        id,
+        name: defaultConfig.name,
+        icon: defaultConfig.icon,
+        enabled: false,
+        clientId: '',
+        redirectUris: [],
+        scopes: defaultConfig.scopes,
+        createdAt: null,
+      });
+    }
+  }
+  res.json({ providers: result });
+});
+
+adminRouter.post('/oauth-providers/:id', asyncHandler((req, res) => {
+  const providerId = req.params.id;
+  const defaultConfig = OAUTH_PROVIDERS[providerId];
+  if (!defaultConfig) fail(404, 'Unknown OAuth provider', 'unknown_provider');
+
+  const clientId = required(req.body?.clientId, 'client ID');
+  const clientSecret = required(req.body?.clientSecret, 'client secret');
+  const redirectUris = Array.isArray(req.body?.redirectUris) ? req.body.redirectUris.filter(Boolean) : [];
+  if (!redirectUris.length) fail(400, 'At least one redirect URI is required', 'validation_error');
+
+  // Validate redirect URIs
+  for (const uri of redirectUris) {
+    try {
+      new URL(uri);
+    } catch {
+      fail(400, `Invalid redirect URI: ${uri}`, 'validation_error');
+    }
+  }
+
+  const scopes = Array.isArray(req.body?.scopes) ? req.body.scopes.filter(Boolean) : defaultConfig.scopes;
+
+  const config = {
+    name: req.body?.name || defaultConfig.name,
+    icon: req.body?.icon || defaultConfig.icon,
+    clientId,
+    clientSecret,
+    redirectUris,
+    scopes,
+    enabled: req.body?.enabled !== false,
+  };
+
+  const updated = update('tenants', req.tenant.id, { oauthProviders: storeProviderConfig(req.tenant, providerId, config) });
+  logAudit(req.tenant.id, req.user.id, 'oauth_provider.configure', { providerId });
+  res.json({ provider: publicOAuthProvider(updated.oauthProviders[providerId], providerId) });
+}));
+
+adminRouter.put('/oauth-providers/:id', asyncHandler((req, res) => {
+  const providerId = req.params.id;
+  const existing = getProviderConfig(req.tenant, providerId);
+  if (!existing && !(req.tenant.oauthProviders || {})[providerId]) {
+    fail(404, 'OAuth provider not configured', 'not_found');
+  }
+
+  const config = {
+    name: req.body?.name || existing?.name || OAUTH_PROVIDERS[providerId]?.name,
+    icon: req.body?.icon || existing?.icon || OAUTH_PROVIDERS[providerId]?.icon,
+    clientId: req.body?.clientId || existing?.clientId,
+    clientSecret: req.body?.clientSecret || existing?.clientSecret,
+    redirectUris: Array.isArray(req.body?.redirectUris) ? req.body.redirectUris.filter(Boolean) : (existing?.redirectUris || []),
+    scopes: Array.isArray(req.body?.scopes) ? req.body.scopes.filter(Boolean) : (existing?.scopes || OAUTH_PROVIDERS[providerId]?.scopes || []),
+    enabled: req.body?.enabled !== undefined ? Boolean(req.body.enabled) : (existing?.enabled !== false),
+  };
+
+  if (!config.clientId || !config.clientSecret) {
+    fail(400, 'Client ID and client secret are required', 'validation_error');
+  }
+  if (!config.redirectUris.length) {
+    fail(400, 'At least one redirect URI is required', 'validation_error');
+  }
+
+  for (const uri of config.redirectUris) {
+    try {
+      new URL(uri);
+    } catch {
+      fail(400, `Invalid redirect URI: ${uri}`, 'validation_error');
+    }
+  }
+
+  const updated = update('tenants', req.tenant.id, { oauthProviders: storeProviderConfig(req.tenant, providerId, config) });
+  logAudit(req.tenant.id, req.user.id, 'oauth_provider.update', { providerId });
+  res.json({ provider: publicOAuthProvider(updated.oauthProviders[providerId], providerId) });
+}));
+
+adminRouter.delete('/oauth-providers/:id', (req, res) => {
+  const providerId = req.params.id;
+  const providers = req.tenant.oauthProviders || {};
+  if (!providers[providerId]) fail(404, 'OAuth provider not configured', 'not_found');
+
+  delete providers[providerId];
+  update('tenants', req.tenant.id, { oauthProviders: providers });
+  logAudit(req.tenant.id, req.user.id, 'oauth_provider.delete', { providerId });
+  res.json({ ok: true });
 });
 
 /* ---------------------------------- audit ----------------------------------- */

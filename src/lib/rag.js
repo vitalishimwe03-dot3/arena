@@ -1,5 +1,5 @@
 import { filter, find, id, insertChunks, chunksForDocuments } from './store.js';
-import { embed, rerank } from './providers.js';
+import { embed, rerank, chat as providerChat } from './providers.js';
 import { chunkDocument, chunkText } from './files.js';
 
 export function embeddingConfig(tenantId, agent) {
@@ -13,6 +13,53 @@ export function rerankConfig(tenantId, agent) {
   const model = agent?.rerankModel || '';
   const provider = providerId && model ? find('providers', (p) => p.id === providerId && p.tenantId === tenantId) : null;
   return provider && model ? { provider, model } : null;
+}
+
+export function hydeConfig(tenantId, agent) {
+  // HyDE uses a chat-capable provider to generate a hypothetical document
+  const providerId = agent?.hydeProviderId || agent?.rerankProviderId || agent?.embeddingProviderId;
+  const model = agent?.hydeModel || agent?.rerankModel || '';
+  const provider = providerId && model ? find('providers', (p) => p.id === providerId && p.tenantId === tenantId) : null;
+  return provider && model ? { provider, model } : null;
+}
+
+/**
+ * Generate a hypothetical document embedding for the query (HyDE).
+ * This rewrites the query into a hypothetical answer, which often
+ * retrieves more relevant passages than the raw query.
+ */
+export async function rewriteQueryWithHyDE(tenantId, agent, query) {
+  const config = hydeConfig(tenantId, agent);
+  if (!config) return query; // No HyDE provider configured, use original query
+
+  const prompt = `Write a detailed, factual passage that would perfectly answer this question. 
+Do not include meta-commentary, just the answer itself.
+
+Question: ${query}
+
+Passage:`;
+
+  try {
+    const result = await providerChat(config.provider, {
+      model: config.model,
+      messages: [
+        { role: 'system', content: 'You generate hypothetical document passages for retrieval. Write as if you are the document containing the answer.' },
+        { role: 'user', content: prompt },
+      ],
+      temperature: 0.3,
+      maxTokens: 300,
+      stream: false,
+    });
+
+    const hypothetical = result.content?.trim();
+    if (hypothetical && hypothetical.length > 20) {
+      // Combine original query with hypothetical document for embedding
+      return `${query}\n\n${hypothetical}`;
+    }
+  } catch (error) {
+    console.warn('[PeaceAI] HyDE query rewrite failed:', error.message);
+  }
+  return query;
 }
 
 export async function indexDocument(tenantId, kbId, document, text, agent = null) {
@@ -128,7 +175,9 @@ export async function retrieve(tenantId, agent, query, { topK = 5, extraChunks =
   const candidates = [...stored, ...extraChunks];
   if (!candidates.length) return [];
 
-  const qTokens = tokens(query);
+  // HyDE: rewrite query with hypothetical document for better retrieval
+  const hydeQuery = await rewriteQueryWithHyDE(tenantId, agent, query);
+  const qTokens = tokens(hydeQuery);
   const docFreq = new Map();
   for (const candidate of candidates) {
     for (const token of new Set(tokens(candidate.text))) docFreq.set(token, (docFreq.get(token) || 0) + 1);
@@ -140,7 +189,8 @@ export async function retrieve(tenantId, agent, query, { topK = 5, extraChunks =
   const config = embeddingConfig(tenantId, agent);
   if (config) {
     try {
-      const vectors = await embed(config.provider, config.model, [query]);
+      // Use the HyDE-rewritten query for embedding
+      const vectors = await embed(config.provider, config.model, [hydeQuery]);
       queryVector = vectors[0] || null;
     } catch {
       queryVector = null;

@@ -32,11 +32,16 @@ function headers(provider) {
   return h;
 }
 
-async function request(url, options, timeout = 120000) {
+async function request(url, options, timeout = 120000, externalSignal = null) {
   let response;
   try {
-    response = await fetch(url, { ...options, signal: AbortSignal.timeout(timeout) });
+    const signals = [AbortSignal.timeout(timeout)];
+    if (externalSignal) signals.push(externalSignal);
+    response = await fetch(url, { ...options, signal: AbortSignal.any(signals) });
   } catch (error) {
+    if (error.name === 'AbortError' || externalSignal?.aborted) {
+      throw new ApiError(499, 'Request cancelled', 'cancelled');
+    }
     throw new ApiError(502, `Could not reach model provider: ${error.message}`, 'provider_unreachable');
   }
   if (!response.ok) {
@@ -215,11 +220,12 @@ async function openAIChat(provider, options, onDelta) {
     max_tokens: options.maxTokens,
   };
   if (options.tools?.length) body.tools = options.tools;
+  if (options.responseFormat) body.response_format = options.responseFormat;
 
   if (!options.stream) {
     const response = await request(`${baseUrl(provider)}/chat/completions`, {
       method: 'POST', headers: headers(provider), body: JSON.stringify({ ...body, stream: false }),
-    });
+    }, 120000, options.signal);
     const data = await response.json();
     const choice = data.choices?.[0] || {};
     return {
@@ -229,14 +235,28 @@ async function openAIChat(provider, options, onDelta) {
     };
   }
 
-  const response = await request(`${baseUrl(provider)}/chat/completions`, {
-    method: 'POST', headers: headers(provider), body: JSON.stringify({ ...body, stream: true }),
-  });
+  let response;
+  try {
+    response = await request(`${baseUrl(provider)}/chat/completions`, {
+      method: 'POST',
+      headers: headers(provider),
+      // Ask the provider for a final usage chunk so streaming turns are billed.
+      body: JSON.stringify({ ...body, stream: true, stream_options: { include_usage: true } }),
+    }, 120000, options.signal);
+  } catch (error) {
+    // Older OpenAI-compatible servers reject stream_options; retry without it.
+    if (!(error instanceof ApiError) || !/400/.test(error.message)) throw error;
+    response = await request(`${baseUrl(provider)}/chat/completions`, {
+      method: 'POST', headers: headers(provider), body: JSON.stringify({ ...body, stream: true }),
+    }, 120000, options.signal);
+  }
   const calls = new Map();
   let content = '';
+  let usage = null;
   for await (const event of sseEvents(response.body)) {
     if (event.data === '[DONE]') break;
     const payload = safeParseJson(event.data);
+    if (payload.usage) usage = payload.usage;
     const delta = payload.choices?.[0]?.delta || {};
     if (delta.content) {
       content += delta.content;
@@ -258,6 +278,7 @@ async function openAIChat(provider, options, onDelta) {
       name: call.name,
       arguments: safeParseJson(call.args),
     })),
+    usage,
   };
 }
 
@@ -277,7 +298,7 @@ async function anthropicChat(provider, options, onDelta) {
   if (!options.stream) {
     const response = await request(`${baseUrl(provider)}/messages`, {
       method: 'POST', headers: headers(provider), body: JSON.stringify(body),
-    });
+    }, 120000, options.signal);
     const data = await response.json();
     const content = (data.content || []).filter((block) => block.type === 'text').map((block) => block.text).join('');
     const toolCalls = (data.content || []).filter((block) => block.type === 'tool_use').map((block) => ({
@@ -288,13 +309,19 @@ async function anthropicChat(provider, options, onDelta) {
 
   const response = await request(`${baseUrl(provider)}/messages`, {
     method: 'POST', headers: headers(provider), body: JSON.stringify({ ...body, stream: true }),
-  });
+  }, 120000, options.signal);
   const blocks = new Map();
   let content = '';
+  let usage = null;
   for await (const event of sseEvents(response.body)) {
     const payload = safeParseJson(event.data);
     const type = payload.type || event.event;
-    if (type === 'content_block_start') {
+    if (type === 'message_start' && payload.message?.usage) {
+      usage = { ...payload.message.usage };
+    } else if (type === 'message_delta' && payload.usage) {
+      // Anthropic reports cumulative output usage on the final message_delta event.
+      usage = { ...(usage || {}), ...payload.usage };
+    } else if (type === 'content_block_start') {
       const block = payload.content_block || {};
       blocks.set(payload.index, { type: block.type, id: block.id, name: block.name, text: '', json: block.input ? JSON.stringify(block.input) : '' });
     } else if (type === 'content_block_delta') {
@@ -315,7 +342,7 @@ async function anthropicChat(provider, options, onDelta) {
     name: block.name,
     arguments: safeParseJson(block.json),
   }));
-  return { content, toolCalls };
+  return { content, toolCalls, usage };
 }
 
 /* -------------------------------- chat: Ollama -------------------------------- */
@@ -353,7 +380,7 @@ async function ollamaChat(provider, options, onDelta) {
 
   const response = await request(`${baseUrl(provider)}/api/chat`, {
     method: 'POST', headers: headers(provider), body: JSON.stringify(body),
-  });
+  }, 120000, options.signal);
 
   if (!options.stream) {
     const data = await response.json();
@@ -365,6 +392,9 @@ async function ollamaChat(provider, options, onDelta) {
         name: call.function?.name || call.name || 'unknown_tool',
         arguments: typeof call.function?.arguments === 'string' ? safeParseJson(call.function.arguments) : (call.function?.arguments || {}),
       })),
+      usage: data.prompt_eval_count != null
+        ? { promptTokens: data.prompt_eval_count, completionTokens: data.eval_count || 0, totalTokens: (data.prompt_eval_count || 0) + (data.eval_count || 0) }
+        : null,
     };
   }
 
@@ -372,6 +402,7 @@ async function ollamaChat(provider, options, onDelta) {
   const decoder = new TextDecoder();
   let buffer = '';
   let content = '';
+  let usage = null;
   const calls = [];
   while (true) {
     const { value, done } = await reader.read();
@@ -383,6 +414,13 @@ async function ollamaChat(provider, options, onDelta) {
       buffer = buffer.slice(index + 1);
       if (!line) continue;
       const data = safeParseJson(line);
+      if (data.prompt_eval_count != null) {
+        usage = {
+          promptTokens: data.prompt_eval_count,
+          completionTokens: data.eval_count || 0,
+          totalTokens: (data.prompt_eval_count || 0) + (data.eval_count || 0),
+        };
+      }
       if (data.message?.content) {
         content += data.message.content;
         onDelta?.(data.message.content);
@@ -396,7 +434,7 @@ async function ollamaChat(provider, options, onDelta) {
       }
     }
   }
-  return { content, toolCalls: calls };
+  return { content, toolCalls: calls, usage };
 }
 
 /* --------------------------------- public API -------------------------------- */

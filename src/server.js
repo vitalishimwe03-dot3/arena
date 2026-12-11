@@ -18,6 +18,7 @@ import { mcpRouter } from './routes/mcp.js';
 import { rateLimit } from './lib/ratelimit.js';
 import { sandboxInfo } from './lib/sandbox.js';
 import { ocrAvailability } from './lib/ocr.js';
+import { startCacheMaintenance } from './lib/semantic-cache.js';
 import { shareAdminRouter, shareRouter } from './routes/share.js';
 import { workflowsAdminRouter, workflowsRouter } from './routes/workflows.js';
 import { absoluteUrl, escapeHtml, getBaseUrl, seoDescription } from './lib/seo.js';
@@ -27,11 +28,14 @@ const publicDir = path.resolve('src/public');
 
 export function createApp() {
   initStore();
+  startCacheMaintenance();
   const app = express();
   app.disable('x-powered-by');
   app.set('trust proxy', 1);
-  app.use(express.json({ limit: '4mb' }));
-  app.use(express.urlencoded({ extended: true, limit: '4mb' }));
+  // 16 MB: chat attachments are base64/text inlined in the JSON body
+  // (5 × 10 MB uploads would otherwise 413 on the follow-up chat request).
+  app.use(express.json({ limit: '16mb' }));
+  app.use(express.urlencoded({ extended: true, limit: '16mb' }));
 
   app.get('/api/health', (_req, res) => {
     res.json({ ok: true, version: '0.1.0', time: now(), storage: 'sqlite', sandbox: sandboxInfo(), ocr: ocrAvailability() });

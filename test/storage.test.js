@@ -2,8 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import os from 'node:os';
+import { cleanupTempDir } from './helpers/cleanup.js';
 
-const tempDir = fs.mkdtempSync(path.join('/tmp/opencode', 'peaceai-sqlite-'));
+const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'peaceai-sqlite-'));
 process.env.PEACEAI_DATA_DIR = tempDir;
 
 // A legacy JSON database is written before the store is imported so the very
@@ -25,9 +27,9 @@ const { sandboxInfo, wrapCommand } = await import('../src/lib/sandbox.js');
 
 store.initStore();
 
-test.after(() => {
+test.after(async () => {
   store.closeStore();
-  fs.rmSync(tempDir, { recursive: true, force: true });
+  await cleanupTempDir(tempDir);
 });
 
 test('legacy db.json is imported into SQLite and vectors move to the chunk table', () => {

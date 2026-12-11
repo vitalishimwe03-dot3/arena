@@ -36,6 +36,8 @@ export function startMockProvider() {
         for (const piece of content.split(' ')) {
           res.write(`data: ${JSON.stringify({ choices: [{ index: 0, delta: { content: piece + ' ' } }] })}\n\n`);
         }
+        // Send final usage chunk like real OpenAI does with stream_options: { include_usage: true }
+        res.write(`data: ${JSON.stringify({ usage: { prompt_tokens: 12, completion_tokens: 5, total_tokens: 17 } })}\n\n`);
         res.write('data: [DONE]\n\n');
         return res.end();
       }

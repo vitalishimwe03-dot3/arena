@@ -11,7 +11,7 @@ const workspacesDir = path.join(dataDir, 'workspaces');
 const COLLECTIONS = [
   'tenants', 'users', 'sessions', 'guests', 'providers', 'knowledgeBases',
   'documents', 'agents', 'conversations', 'pendingApprovals', 'audit',
-  'usage', 'feedback', 'apiKeys', 'workflows', 'passwordResets',
+  'usage', 'feedback', 'apiKeys', 'workflows', 'passwordResets', 'semanticCache',
 ];
 
 const EMPTY_META = { version: 5, createdAt: new Date().toISOString(), guestTenantId: null };

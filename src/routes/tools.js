@@ -7,6 +7,7 @@ import { asyncHandler, fail, required } from '../lib/http.js';
 import { find } from '../lib/store.js';
 import { executeToolCall, pendingForUser, resolveApproval } from '../lib/tools.js';
 import { continueAfterApprovals, getAgent, getConversation } from '../lib/chat.js';
+import { withKeyLock } from '../lib/lock.js';
 import { tenantWorkspace } from '../lib/store.js';
 import { resolveSafe } from '../lib/tools.js';
 
@@ -61,12 +62,14 @@ toolsRouter.post('/approve', asyncHandler(async (req, res) => {
   let reply;
   try {
     conversation = getConversation(req.tenant.id, req.user.id, pending.conversationId);
-    const continuation = await continueAfterApprovals({
+    // Serialize with any in-flight chat turn on the same conversation so the
+    // tool result and continuation cannot interleave with a concurrent message.
+    const continuation = await withKeyLock(`conversation:${conversation.id}`, () => continueAfterApprovals({
       tenant: req.tenant,
       user: req.user,
       conversation,
       results: [{ call: pending.toolCall, result }],
-    });
+    }));
     conversation = continuation.conversation;
     reply = continuation.reply;
   } catch (error) {
