@@ -102,6 +102,18 @@ export function createApp() {
     });
   });
 
+  const reactBuildDir = path.resolve('dist/client');
+  const reactIndex = path.join(reactBuildDir, 'index.html');
+  const hasReactBuild = fs.existsSync(reactIndex);
+  const serveReactIndex = (req, res, status = 200) => {
+    res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+    const canonical = absoluteUrl(req, req.path);
+    const html = fs.readFileSync(reactIndex, 'utf8')
+      .replace('<meta name="theme-color" content="#171717" />', `<meta name="theme-color" content="#171717" />\n    <link rel="canonical" href="${escapeHtml(canonical)}">`)
+      .replace('<meta property="og:url" content="/">', `<meta property="og:url" content="${escapeHtml(canonical)}">`);
+    res.status(status).set('Content-Type', 'text/html; charset=utf-8').send(html);
+  };
+
   app.get('/share/:token', (req, res) => {
     const agent = agentForShareToken(req.params.token);
     const base = getBaseUrl(req);
@@ -110,6 +122,14 @@ export function createApp() {
     const description = seoDescription(agent?.description, 'Chat with a shared PeaceAI agent.');
     const image = absoluteUrl(req, '/logo.svg');
     const noIndex = !agent || agent.shareEnabled === false;
+    if (hasReactBuild) {
+      res.setHeader('X-Robots-Tag', noIndex ? 'noindex, nofollow' : 'index, follow');
+      const html = fs.readFileSync(reactIndex, 'utf8')
+        .replace('<title>PeaceAi — Private AI Workspace</title>', `<title>${escapeHtml(title)}</title>\n    <meta name="description" content="${escapeHtml(description)}">\n    <link rel="canonical" href="${escapeHtml(canonical)}">\n    <meta property="og:type" content="website">\n    <meta property="og:site_name" content="PeaceAI">\n    <meta property="og:title" content="${escapeHtml(title)}">\n    <meta property="og:description" content="${escapeHtml(description)}">\n    <meta property="og:url" content="${escapeHtml(canonical)}">\n    <meta property="og:image" content="${escapeHtml(image)}">`)
+        .replace('<meta name="robots" content="index,follow,max-image-preview:large" />', '');
+      res.status(noIndex ? 404 : 200).set('Content-Type', 'text/html; charset=utf-8').set('Cache-Control', 'no-cache, no-store, must-revalidate').send(html);
+      return;
+    }
     const html = `<!doctype html>
 <html lang="en">
 <head>
@@ -140,24 +160,37 @@ export function createApp() {
     res.status(noIndex ? 404 : 200).set('Content-Type', 'text/html; charset=utf-8').set('Cache-Control', 'no-cache, no-store, must-revalidate').send(html);
   });
 
+  // React build is the primary UI; legacy static files remain as fallback.
   // No aggressive caching: frontend changes must appear on a normal refresh.
   app.use(express.static(publicDir, {
     index: false,
     maxAge: 0,
     setHeaders: (res) => res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate'),
   }));
-  app.get(/.*/, (req, res) => {
-    res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
-    const filePath = path.join(publicDir, 'index.html');
-    const canonical = absoluteUrl(req, '/');
-    const html = fs.readFileSync(filePath, 'utf8')
-      .replace('<link rel="canonical" href="/">', `<link rel="canonical" href="${escapeHtml(canonical)}">`)
-      .replace('<meta property="og:url" content="/">', `<meta property="og:url" content="${escapeHtml(canonical)}">`)
-      .replace('<meta property="og:image" content="/logo.svg">', `<meta property="og:image" content="${escapeHtml(absoluteUrl(req, '/logo.svg'))}">`)
-      .replace('<meta name="twitter:image" content="/logo.svg">', `<meta name="twitter:image" content="${escapeHtml(absoluteUrl(req, '/logo.svg'))}">`)
-      .replace('"url":"/"', `"url":"${escapeHtml(canonical)}"`);
-    res.set('Content-Type', 'text/html; charset=utf-8').send(html);
-  });
+  if (hasReactBuild) {
+    app.use(express.static(reactBuildDir, {
+      index: false,
+      maxAge: 0,
+      setHeaders: (res, filePath) => {
+        if (filePath.endsWith('index.html')) res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+        else res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+      },
+    }));
+    app.get(/.*/, (req, res) => serveReactIndex(req, res, 200));
+  } else {
+    app.get(/.*/, (req, res) => {
+      res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+      const filePath = path.join(publicDir, 'index.html');
+      const canonical = absoluteUrl(req, '/');
+      const html = fs.readFileSync(filePath, 'utf8')
+        .replace('<link rel="canonical" href="/">', `<link rel="canonical" href="${escapeHtml(canonical)}">`)
+        .replace('<meta property="og:url" content="/">', `<meta property="og:url" content="${escapeHtml(canonical)}">`)
+        .replace('<meta property="og:image" content="/logo.svg">', `<meta property="og:image" content="${escapeHtml(absoluteUrl(req, '/logo.svg'))}">`)
+        .replace('<meta name="twitter:image" content="/logo.svg">', `<meta name="twitter:image" content="${escapeHtml(absoluteUrl(req, '/logo.svg'))}">`)
+        .replace('"url":"/"', `"url":"${escapeHtml(canonical)}"`);
+      res.set('Content-Type', 'text/html; charset=utf-8').send(html);
+    });
+  }
 
   app.use((error, _req, res, _next) => {
     if (res.headersSent) return res.end();

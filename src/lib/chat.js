@@ -222,7 +222,8 @@ async function runChatUnlocked({ tenant, user, agent, conversation, message, att
   conversation.updatedAt = now();
   save();
 
-  if (!message && !attachments.length) throw new ApiError(400, 'A message or attachment is required', 'validation_error');
+  const lastIsUser = conversation.messages.length > 0 && conversation.messages[conversation.messages.length - 1].role === 'user';
+  if (!message && !attachments.length && !lastIsUser) throw new ApiError(400, 'A message or attachment is required', 'validation_error');
 
   // Semantic cache: only standalone first-turn questions qualify — no tools,
   // attachments, or knowledge bases, so the answer cannot depend on hidden

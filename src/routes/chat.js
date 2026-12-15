@@ -107,6 +107,44 @@ chatRouter.delete('/conversations/:id', (req, res) => {
   res.json({ ok: true });
 });
 
+chatRouter.put('/conversations/:id', (req, res) => {
+  const { userId, guestToken } = identity(req);
+  const conversation = getConversation(req.tenant.id, userId, req.params.id, guestToken);
+  const title = optionalString(req.body?.title).slice(0, 120);
+  if (!title) fail(400, 'A conversation title is required', 'validation_error');
+  const updated = update('conversations', conversation.id, { title, updatedAt: new Date().toISOString() });
+  res.json({ conversation: updated });
+});
+
+chatRouter.put('/conversations/:id/archive', (req, res) => {
+  const { userId, guestToken } = identity(req);
+  const conversation = getConversation(req.tenant.id, userId, req.params.id, guestToken);
+  const archived = req.body?.archived !== false;
+  const updated = update('conversations', conversation.id, { archived, updatedAt: new Date().toISOString() });
+  res.json({ conversation: updated });
+});
+
+chatRouter.post('/conversations/:id/regenerate', asyncHandler(async (req, res) => {
+  const { userId, guestToken, actor } = identity(req);
+  const conversation = getConversation(req.tenant.id, userId, req.params.id, guestToken);
+  const agent = req.guest ? assertGuestAllowed(req.tenant, req.guest).agent : getAgent(req.tenant.id, conversation.agentId);
+  // Drop trailing assistant/tool messages so the model re-answers the last user turn.
+  while (conversation.messages.length) {
+    const last = conversation.messages[conversation.messages.length - 1];
+    if (last.role === 'user') break;
+    conversation.messages.pop();
+  }
+  if (!conversation.messages.length) fail(400, 'Nothing to regenerate yet', 'validation_error');
+  const result = await runChat({ tenant: req.tenant, user: actor, agent, conversation, message: '', attachments: [] });
+  if (req.guest) req.guest = recordGuestMessage(req.guest, 1);
+  res.json({
+    conversation: result.conversation,
+    reply: result.reply,
+    sources: result.sources,
+    pending: Boolean(result.conversation.messages.some((m) => m.role === 'assistant' && m.toolCalls?.length)),
+  });
+}));
+
 chatRouter.post('/chat', asyncHandler(async (req, res) => {
   const { actor } = identity(req);
   const { agent, conversation, message, attachments } = resolveChat(req, req.body || {});

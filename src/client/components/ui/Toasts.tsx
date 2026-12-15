@@ -1,22 +1,13 @@
-// Toasts Component
 import { useUIStore } from '../../store/uiStore';
-import { Toast } from '../ui/index';
+import { Toast } from './index';
 
 export function Toasts() {
-  const { toasts, removeToast } = useUIStore();
-  
+  const toasts = useUIStore((s) => s.toasts);
+  const removeToast = useUIStore((s) => s.removeToast);
   return (
-    <div className="fixed bottom-4 right-4 z-50 flex flex-col gap-2 pointer-events-none">
+    <div className="toasts" aria-live="polite">
       {toasts.map((toast) => (
-        <div key={toast.id} className="pointer-events-auto">
-          <Toast
-            id={toast.id}
-            type={toast.type}
-            message={toast.message}
-            onDismiss={() => removeToast(toast.id)}
-            duration={toast.duration}
-          />
-        </div>
+        <Toast key={toast.id} type={toast.type} message={toast.message} onDismiss={() => removeToast(toast.id)} />
       ))}
     </div>
   );

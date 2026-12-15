@@ -1,10 +1,17 @@
-// UI Store - Theme, sidebar state, toasts
+// UI Store — theme, density, font, sidebar state and toasts.
 import { create } from 'zustand';
 import { persist, createJSONStorage } from 'zustand/middleware';
 
 export type ThemeMode = 'dark' | 'light';
 export type Density = 'comfortable' | 'compact';
 export type Font = 'default' | 'serif' | 'mono' | 'rounded';
+
+export interface ToastItem {
+  id: string;
+  type: 'success' | 'error' | 'info';
+  message: string;
+  duration?: number;
+}
 
 export interface UIState {
   theme: ThemeMode;
@@ -13,8 +20,7 @@ export interface UIState {
   sidebarOpen: boolean;
   sidebarCollapsed: boolean;
   isMobile: boolean;
-  
-  // Actions
+  toasts: ToastItem[];
   setTheme: (theme: ThemeMode) => void;
   setDensity: (density: Density) => void;
   setFont: (font: Font) => void;
@@ -22,69 +28,78 @@ export interface UIState {
   toggleSidebar: () => void;
   setSidebarOpen: (open: boolean) => void;
   setSidebarCollapsed: (collapsed: boolean) => void;
+  toggleSidebarCollapsed: () => void;
   setMobile: (isMobile: boolean) => void;
-  
-  // Toasts
-  toasts: Array<{ id: string; type: 'success' | 'error' | 'info'; message: string; duration?: number }>;
-  addToast: (toast: Omit<{ id: string; type: 'success' | 'error' | 'info'; message: string; duration?: number }, 'id'>) => void;
+  addToast: (toast: Omit<ToastItem, 'id'>) => void;
   removeToast: (id: string) => void;
   clearToasts: () => void;
 }
 
-const TOAST_TYPES = ['success', 'error', 'info'] as const;
+function applyAttrs(theme: ThemeMode, density: Density, font: Font) {
+  if (typeof document === 'undefined') return;
+  document.documentElement.dataset.theme = theme;
+  document.documentElement.dataset.density = density;
+  document.documentElement.dataset.font = font;
+}
+
+function initialTheme(): ThemeMode {
+  try {
+    const raw = localStorage.getItem('peaceai-ui');
+    const parsed = raw ? JSON.parse(raw) : null;
+    const saved = parsed?.state?.theme;
+    if (saved === 'light' || saved === 'dark') return saved;
+  } catch { /* ignore */ }
+  return 'dark';
+}
+
+function initialMobile(): boolean {
+  return typeof window !== 'undefined' &&
+    typeof window.matchMedia === 'function' &&
+    window.matchMedia('(max-width: 1023px)').matches;
+}
 
 export const useUIStore = create<UIState>()(
   persist(
     (set, get) => ({
-      theme: 'dark',
+      theme: initialTheme(),
       density: 'comfortable',
       font: 'default',
       sidebarOpen: true,
       sidebarCollapsed: false,
-      isMobile: false,
-      
+      isMobile: initialMobile(),
+      toasts: [],
       setTheme: (theme) => {
         set({ theme });
-        document.documentElement.dataset.theme = theme;
+        applyAttrs(theme, get().density, get().font);
       },
-      
       setDensity: (density) => {
         set({ density });
-        document.documentElement.dataset.density = density;
+        applyAttrs(get().theme, density, get().font);
       },
-      
       setFont: (font) => {
         set({ font });
-        document.documentElement.dataset.font = font;
+        applyAttrs(get().theme, get().density, font);
       },
-      
       toggleTheme: () => {
         const next = get().theme === 'dark' ? 'light' : 'dark';
         set({ theme: next });
-        document.documentElement.dataset.theme = next;
+        applyAttrs(next, get().density, get().font);
       },
-      
       toggleSidebar: () => set((state) => ({ sidebarOpen: !state.sidebarOpen })),
       setSidebarOpen: (open) => set({ sidebarOpen: open }),
       setSidebarCollapsed: (collapsed) => set({ sidebarCollapsed: collapsed }),
+      toggleSidebarCollapsed: () => set((state) => ({ sidebarCollapsed: !state.sidebarCollapsed })),
       setMobile: (isMobile) => set({ isMobile }),
-      
-      toasts: [],
       addToast: (toast) => {
-        const id = crypto.randomUUID();
-        set((state) => ({
-          toasts: [...state.toasts, { ...toast, id }],
-        }));
+        const id = typeof crypto !== 'undefined' && 'randomUUID' in crypto
+          ? crypto.randomUUID()
+          : `toast-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+        set((state) => ({ toasts: [...state.toasts.slice(-4), { ...toast, id }] }));
         if (toast.duration !== 0) {
-          const duration = toast.duration ?? 5000;
-          setTimeout(() => {
-            get().removeToast(id);
-          }, duration);
+          setTimeout(() => get().removeToast(id), toast.duration ?? 5000);
         }
       },
-      removeToast: (id) => set((state) => ({
-        toasts: state.toasts.filter(t => t.id !== id),
-      })),
+      removeToast: (id) => set((state) => ({ toasts: state.toasts.filter((t) => t.id !== id) })),
       clearToasts: () => set({ toasts: [] }),
     }),
     {
@@ -97,14 +112,11 @@ export const useUIStore = create<UIState>()(
         sidebarOpen: state.sidebarOpen,
         sidebarCollapsed: state.sidebarCollapsed,
       }),
-    }
-  )
+    },
+  ),
 );
 
-// Initialize theme on first load
 if (typeof document !== 'undefined') {
-  const store = useUIStore.getState();
-  document.documentElement.dataset.theme = store.theme;
-  document.documentElement.dataset.density = store.density;
-  document.documentElement.dataset.font = store.font;
+  const s = useUIStore.getState();
+  applyAttrs(s.theme, s.density, s.font);
 }

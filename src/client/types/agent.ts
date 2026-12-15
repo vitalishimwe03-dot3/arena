@@ -1,4 +1,4 @@
-// Agent types
+// Agent types (client-side helpers; server records live in ./api).
 import type { Agent, Provider } from './api';
 
 export interface AgentTemplate {
@@ -28,7 +28,7 @@ export const AGENT_TEMPLATES: AgentTemplate[] = [
     icon: '💻',
     agent: {
       persona: "You are a senior software engineer working inside the user's sandbox. Inspect the project before making changes, explain your plan briefly, prefer small focused edits, and always request approval before writing files or running commands. Never invent file contents you have not read.",
-      tools: { enabled: ['list_files', 'read_file', 'search_files', 'write_file', 'edit_file', 'run_command', 'git_status', 'git_diff', 'git_log'], approvalRequired: true },
+      tools: { enabled: ['list_files', 'read_file', 'search_files', 'write_file', 'edit_file', 'run_command'], approvalRequired: true },
       generation: { temperature: 0.2, maxTokens: 4096 },
     },
   },
@@ -39,7 +39,7 @@ export const AGENT_TEMPLATES: AgentTemplate[] = [
     icon: '📚',
     agent: {
       persona: 'You are a research librarian. Answer using only the supplied document context. Cite the source document names inline, clearly state when the answer is not covered by the documents, and never fabricate quotes or facts.',
-      tools: { enabled: ['web_search', 'web_fetch', 'search_files', 'read_file'], approvalRequired: true },
+      tools: { enabled: [], approvalRequired: true },
       generation: { temperature: 0.2, maxTokens: 3072 },
     },
   },
@@ -49,8 +49,8 @@ export const AGENT_TEMPLATES: AgentTemplate[] = [
     description: 'Turns notes and documentation into polished, structured writing.',
     icon: '✍️',
     agent: {
-      persona: 'You are a technical writer. Produce clear, well-structured prose with helpful headings and examples. Preserve the user\'s terminology and adapt tone to the audience they specify.',
-      tools: { enabled: ['read_file', 'search_files', 'web_search', 'web_fetch'], approvalRequired: true },
+      persona: "You are a technical writer. Produce clear, well-structured prose with helpful headings and examples. Preserve the user's terminology and adapt tone to the audience they specify.",
+      tools: { enabled: [], approvalRequired: true },
       generation: { temperature: 0.7, maxTokens: 3072 },
     },
   },
@@ -61,7 +61,7 @@ export const AGENT_TEMPLATES: AgentTemplate[] = [
     icon: '📊',
     agent: {
       persona: 'You are a careful data analyst. Summarize key findings, quantify claims when the data supports it, distinguish observation from inference, and note missing or ambiguous data.',
-      tools: { enabled: ['list_files', 'read_file', 'search_files', 'run_command'], approvalRequired: true },
+      tools: { enabled: ['list_files', 'read_file', 'search_files'], approvalRequired: true },
       generation: { temperature: 0.3, maxTokens: 3072 },
     },
   },

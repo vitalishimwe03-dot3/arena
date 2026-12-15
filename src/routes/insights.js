@@ -71,7 +71,7 @@ export function feedbackRouter() {
     const rating = Number(body.rating);
     if (!Number.isInteger(rating) || rating < 1 || rating > 5) fail(400, 'rating must be an integer from 1 to 5', 'validation_error');
     const messageId = required(body.messageId, 'messageId');
-    const conversation = find('conversations', (c) => c.id === body.conversationId && c.tenantId === req.tenant.id);
+    const conversation = find('conversations', (c) => c.id === body.conversationId && c.tenantId === req.tenant.id && c.userId === req.user.id);
     if (!conversation) fail(404, 'Conversation not found', 'not_found');
     const item = {
       id: `fb_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`,

@@ -51,6 +51,16 @@ toolsRouter.get('/pending', (req, res) => {
   res.json({ pending: pendingForUser(req.tenant.id, req.user.id) });
 });
 
+toolsRouter.get('/:agentId/files/download', (req, res) => {
+  getAgent(req.tenant.id, req.params.agentId);
+  const root = tenantWorkspace(req.tenant.id);
+  const relative = String(req.query.path || '');
+  if (!relative || relative === '.') fail(400, 'A file path is required', 'validation_error');
+  const target = resolveSafe(root, relative);
+  if (!fs.existsSync(target) || !fs.statSync(target).isFile()) fail(404, 'File not found', 'not_found');
+  res.download(target, path.basename(target));
+});
+
 toolsRouter.post('/approve', asyncHandler(async (req, res) => {
   const token = required(req.body?.token, 'approval token');
   const action = req.body?.action === 'deny' ? 'deny' : 'approve';

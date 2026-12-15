@@ -1,4 +1,4 @@
-// API Types
+// API Types — mirrors the JSON records stored by the PeaceAi backend.
 export interface User {
   id: string;
   tenantId: string;
@@ -19,6 +19,7 @@ export interface Tenant {
   slug: string;
   branding: Branding;
   guestAccess: GuestAccess;
+  limits?: { monthlyTokens?: number | null; monthlyCost?: number | null } | null;
   createdAt: string;
 }
 
@@ -66,21 +67,28 @@ export interface Agent {
   persona: string;
   providerId: string | null;
   model: string;
+  summaryModel?: string;
   embeddingProviderId: string | null;
   embeddingModel: string;
+  rerankProviderId?: string | null;
+  rerankModel?: string;
+  hydeProviderId?: string | null;
+  hydeModel?: string;
   knowledgeBaseIds: string[];
   generation: GenerationConfig;
   tools: ToolsConfig;
-  visibility: 'tenant' | 'private';
+  visibility: 'tenant' | 'private' | 'link';
   isGuestDefault: boolean;
   createdBy: string | null;
   createdAt: string;
+  shareToken?: string | null;
+  share?: { enabled?: boolean; limit?: number; basis?: string } | null;
 }
 
 export interface GenerationConfig {
   temperature: number;
   maxTokens: number;
-  responseFormat?: Record<string, unknown>;
+  responseFormat?: Record<string, unknown> | null;
 }
 
 export interface ToolsConfig {
@@ -96,6 +104,8 @@ export interface Conversation {
   agentId: string;
   title: string;
   messages: Message[];
+  messageCount?: number;
+  archived?: boolean;
   createdAt: string;
   updatedAt: string;
 }
@@ -111,6 +121,7 @@ export interface Message {
   sources?: Source[];
   toolResults?: ToolResult[];
   cached?: boolean;
+  feedback?: number;
 }
 
 export interface ToolCall {
@@ -123,6 +134,7 @@ export interface ToolResult {
   ok: boolean;
   output?: unknown;
   error?: string;
+  [key: string]: unknown;
 }
 
 export interface Source {
@@ -141,7 +153,7 @@ export interface KnowledgeBase {
   tenantId: string;
   name: string;
   description: string;
-  embeddingProviderId: string;
+  embeddingProviderId: string | null;
   embeddingModel: string;
   documentCount: number;
   chunkCount: number;
@@ -153,6 +165,8 @@ export interface Document {
   tenantId: string;
   knowledgeBaseId: string;
   name: string;
+  mimeType?: string;
+  size?: number;
   status: 'pending' | 'processing' | 'ready' | 'error';
   chunkCount: number;
   error?: string;
@@ -199,19 +213,12 @@ export interface ChatResponse {
   reply: string;
   sources: Source[];
   pending: boolean;
-  guest?: { remaining: number };
+  guest?: { remaining: number } | null;
 }
 
 export interface StreamEvent {
   event: 'meta' | 'delta' | 'sources' | 'tool' | 'done' | 'error' | 'guest';
   data: unknown;
-}
-
-export interface ApiError {
-  error: {
-    code: string;
-    message: string;
-  };
 }
 
 export interface HealthCheck {
