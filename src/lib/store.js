@@ -161,7 +161,7 @@ export function ensureGuestDefaults() {
       id: id('ten_'),
       name: 'PeaceAI',
       slug: 'peaceai',
-      branding: { appName: 'PeaceAI', logoText: 'P', accent: '#6D28FF', tagline: 'Create • Code • Learn • Improve' },
+      branding: { appName: 'PeaceAI', logoText: 'P', accent: '#10a37f', tagline: 'Create • Code • Learn • Improve' },
       createdAt: now(),
     };
     state.tenants.push(tenant);
@@ -186,7 +186,7 @@ export function ensureGuestDefaults() {
         name: 'PeaceAI Assistant',
         description: 'Default guest assistant',
         icon: '✨',
-        accent: '#6D28FF',
+        accent: '#10a37f',
         persona: 'You are PeaceAI, a helpful, precise and friendly assistant. Answer directly, ask clarifying questions when needed, and keep replies clear and useful.',
         providerId: null,
         model: '',

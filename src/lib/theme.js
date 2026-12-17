@@ -1,6 +1,6 @@
 export const DEFAULT_THEME = {
   mode: 'dark',
-  accent: '#6D28FF',
+  accent: '#10a37f',
   font: 'system',
   density: 'comfortable',
   sidebar: 'left',
@@ -10,7 +10,7 @@ export const DEFAULT_THEME = {
 export const DEFAULT_BRANDING = {
   appName: 'PeaceAI',
   logoText: 'P',
-  accent: '#6D28FF',
+  accent: '#10a37f',
   tagline: 'Create • Code • Learn • Improve',
 };
 

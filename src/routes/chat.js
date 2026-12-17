@@ -81,6 +81,19 @@ chatRouter.get('/conversations', (req, res) => {
   res.json({ conversations: listConversations(req.tenant.id, userId, req.query.agentId, guestToken) });
 });
 
+chatRouter.get("/conversations/search", (req, res) => {
+  const { userId, guestToken } = identity(req);
+  const q = String(req.query.q || "").trim();
+  if (!q) return res.json({ conversations: [] });
+  const needle = q.toLowerCase();
+  const allConvs = listConversations(req.tenant.id, userId, req.query.agentId, guestToken);
+  const matches = allConvs.filter((c) => {
+    if (c.title.toLowerCase().includes(needle)) return true;
+    return c.messages.some((m) => m.role !== "tool" && m.content.toLowerCase().includes(needle));
+  });
+  res.json({ conversations: matches });
+});
+
 chatRouter.post('/conversations', (req, res) => {
   const { userId, guestToken } = identity(req);
   const agent = req.guest ? assertGuestAllowed(req.tenant, req.guest).agent : getAgent(req.tenant.id, req.body?.agentId);

@@ -1,74 +1,74 @@
-/* PeaceAI — Workspace UI v10
-   Futuristic AI Lab identity: deep indigo, electric purple and cyan signal. */
+/* PeaceAI — Workspace UI v11
+   Matches the React client design system: neutral dark surfaces, emerald accent. */
 
 :root {
-  /* PeaceAI brand system */
-  --brand-indigo: #090B24;
-  --brand-purple: #6D28FF;
-  --brand-violet: #9333EA;
-  --brand-cyan: #00C8FF;
-  --brand-gradient: linear-gradient(120deg, var(--brand-purple), var(--brand-violet) 48%, var(--brand-cyan));
+  /* PeaceAI brand system (aligned with src/client/index.css) */
+  --brand-indigo: #171717;
+  --brand-purple: #10a37f;
+  --brand-violet: #0c8a6a;
+  --brand-cyan: #34d399;
+  --brand-gradient: var(--accent);
 
   /* surfaces */
-  --bg: #090B24;
-  --bg-soft: #0d1030;
-  --surface: #12153a;
-  --surface-2: #191d4a;
-  --surface-3: #232858;
-  --border: #343a72;
-  --border-soft: #232852;
+  --bg: #171717;
+  --bg-soft: #1e1e1e;
+  --surface: #1e1e1e;
+  --surface-2: #262626;
+  --surface-3: #2f2f2f;
+  --border: #303030;
+  --border-soft: #2a2a2a;
 
   /* type */
-  --text: #f4f2ff;
-  --text-soft: #d6d2f5;
-  --muted: #9b98c7;
+  --text: #f5f5f5;
+  --text-soft: #d4d4d4;
+  --muted: #a3a3a3;
 
   /* signal */
-  --accent: #6D28FF;
-  --accent-text: color-mix(in srgb, var(--accent) 62%, #ffffff);
-  --accent-2: #00C8FF;
+  --accent: #10a37f;
+  --accent-text: #10a37f;
+  --accent-2: #34d399;
   --accent-contrast: #ffffff;
-  --accent-glow: color-mix(in srgb, var(--accent) 32%, transparent);
+  --accent-glow: rgba(16, 163, 127, 0.25);
 
   /* status */
-  --danger: #ff7d9a;
-  --success: #4ade9b;
-  --warn: #f5c66b;
-  --info: #00C8FF;
+  --danger: #f87171;
+  --success: #34d399;
+  --warn: #fbbf24;
+  --info: #38bdf8;
 
   /* shape */
   --radius: 16px;
   --radius-sm: 11px;
   --radius-xs: 8px;
-  --shadow: 0 24px 60px rgba(0, 0, 0, .38);
-  --shadow-soft: 0 8px 24px rgba(0, 0, 0, .2);
+  --shadow: 0 24px 60px rgba(0, 0, 0, .45);
+  --shadow-soft: 0 8px 24px rgba(0, 0, 0, .28);
   --gap: 18px;
   --rail-width: 68px;
-  --sidebar-width: 248px;
-  --topbar-height: 64px;
+  --sidebar-width: 280px;
+  --topbar-height: 56px;
   --font: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
 }
 
 html[data-theme="light"] {
-  --bg: #f5f4ff;
+  --bg: #ffffff;
   --bg-soft: #ffffff;
   --surface: #ffffff;
-  --surface-2: #f0eeff;
-  --surface-3: #e5e0ff;
-  --border: #d9d3f2;
-  --border-soft: #ebe8fa;
-  --text: #130e2e;
-  --text-soft: #3a3460;
-  --muted: #736c9c;
-  --accent-text: color-mix(in srgb, var(--accent) 78%, #2b0b6b);
+  --surface-2: #f3f4f6;
+  --surface-3: #e5e7eb;
+  --border: #e5e7eb;
+  --border-soft: #eef0f2;
+  --text: #202123;
+  --text-soft: #353740;
+  --muted: #6b7280;
+  --accent-text: #0c8a6a;
   --accent-contrast: #ffffff;
-  --accent-glow: color-mix(in srgb, var(--accent) 18%, transparent);
-  --danger: #c83b59;
-  --success: #128a62;
-  --warn: #a76c11;
-  --info: #0077a8;
-  --shadow: 0 20px 50px rgba(35, 22, 84, .12);
-  --shadow-soft: 0 6px 20px rgba(35, 22, 84, .07);
+  --accent-glow: rgba(16, 163, 127, 0.18);
+  --danger: #dc2626;
+  --success: #059669;
+  --warn: #b45309;
+  --info: #0284c7;
+  --shadow: 0 20px 50px rgba(32, 33, 35, .12);
+  --shadow-soft: 0 6px 20px rgba(32, 33, 35, .07);
 }
 
 html[data-density="compact"] {
@@ -86,16 +86,14 @@ html[data-font="rounded"] { --font: "Trebuchet MS", "Segoe UI", system-ui, sans-
 html, body { margin: 0; min-height: 100%; }
 html { scrollbar-gutter: stable; }
 body {
-  background:
-    linear-gradient(color-mix(in srgb, var(--border-soft) 36%, transparent) 1px, transparent 1px) 0 0 / 100% 44px,
-    radial-gradient(980px 480px at 6% -12%, color-mix(in srgb, var(--accent) 10%, transparent), transparent 68%),
-    var(--bg);
+  background: var(--bg);
   color: var(--text);
   font-family: var(--font);
-  font-size: 14.5px;
-  line-height: 1.58;
+  font-size: 15px;
+  line-height: 1.6;
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
+  transition: background-color .2s ease, color .2s ease;
 }
 h1, h2, h3, p { margin-top: 0; }
 h1 { font-size: 1.6rem; letter-spacing: -.035em; line-height: 1.18; font-weight: 730; margin-bottom: 5px; }
@@ -308,7 +306,7 @@ html[data-sidebar="right"] .shell[data-view="chat"] { grid-template-areas: "rail
   padding: 14px 0 16px; background: color-mix(in srgb, var(--bg) 92%, #000);
   border-right: 1px solid var(--border-soft);
 }
-html[data-theme="light"] .rail { background: #ece9ff; }
+html[data-theme="light"] .rail { background: #f7f7f8; }
 .rail-logo { width: 38px; height: 38px; border-radius: 12px; margin-bottom: 10px; }
 .rail-sep { width: 26px; height: 1px; background: var(--border); margin: 4px 0; }
 .rail-nav, .rail-bottom { display: flex; flex-direction: column; align-items: center; gap: 6px; width: 100%; }

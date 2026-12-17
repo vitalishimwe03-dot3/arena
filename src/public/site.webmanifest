@@ -4,8 +4,8 @@
   "description": "Create • Code • Learn • Improve. A private workspace for agents, documents and code.",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#090B24",
-  "theme_color": "#090B24",
+  "background_color": "#171717",
+  "theme_color": "#171717",
   "icons": [
     {
       "src": "/brand/peaceai-emblem.svg",

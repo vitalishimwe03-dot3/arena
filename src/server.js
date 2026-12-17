@@ -149,7 +149,7 @@ export function createApp() {
   <meta name="twitter:title" content="${escapeHtml(title)}">
   <meta name="twitter:description" content="${escapeHtml(description)}">
   <meta name="twitter:image" content="${escapeHtml(image)}">
-  <meta name="theme-color" content="#090B24">
+  <meta name="theme-color" content="#171717">
   <link rel="icon" href="/brand/favicon.svg" type="image/svg+xml">
 </head>
 <body>
@@ -162,12 +162,9 @@ export function createApp() {
 
   // React build is the primary UI; legacy static files remain as fallback.
   // No aggressive caching: frontend changes must appear on a normal refresh.
-  app.use(express.static(publicDir, {
-    index: false,
-    maxAge: 0,
-    setHeaders: (res) => res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate'),
-  }));
   if (hasReactBuild) {
+    // Always render the React shell for /index.html so meta injection applies.
+    app.get('/index.html', (req, res) => serveReactIndex(req, res, 200));
     app.use(express.static(reactBuildDir, {
       index: false,
       maxAge: 0,
@@ -176,6 +173,13 @@ export function createApp() {
         else res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
       },
     }));
+  }
+  app.use(express.static(publicDir, {
+    index: false,
+    maxAge: 0,
+    setHeaders: (res) => res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate'),
+  }));
+  if (hasReactBuild) {
     app.get(/.*/, (req, res) => serveReactIndex(req, res, 200));
   } else {
     app.get(/.*/, (req, res) => {

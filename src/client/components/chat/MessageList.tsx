@@ -92,6 +92,7 @@ export function MessageRow({ message, isStreaming = false, isLastAssistant = fal
       await navigator.clipboard.writeText(message.content);
       setCopied(true);
       setTimeout(() => setCopied(false), 1500);
+      addToast({ type: 'success', message: 'Copied to clipboard' });
     } catch {
       addToast({ type: 'error', message: 'Could not copy to clipboard' });
     }

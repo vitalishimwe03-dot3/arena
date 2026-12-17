@@ -58,7 +58,7 @@ test('theme and branding sanitizers strip unsafe content', () => {
   assert.ok(!theme.customCss.includes('</style>'));
   const branding = sanitizeBranding({ appName: '<img src=x>Peace', accent: 'red' });
   assert.ok(!branding.appName.includes('<'));
-  assert.equal(branding.accent, '#6D28FF');
+  assert.equal(branding.accent, '#10a37f');
 });
 
 test('built-in local model chats, uses sources, math and tools offline', () => {

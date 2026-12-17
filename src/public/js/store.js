@@ -66,7 +66,7 @@ export function clearSession() {
 
 const THEME_DEFAULTS = {
   mode: 'dark',
-  accent: '#6D28FF',
+  accent: '#10a37f',
   font: 'system',
   density: 'comfortable',
   sidebar: 'left',

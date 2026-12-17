@@ -68,7 +68,7 @@ export function applyTheme() {
   root.dataset.density = t.density === 'compact' ? 'compact' : 'comfortable';
   root.dataset.font = t.font || 'system';
   root.dataset.sidebar = t.sidebar === 'right' ? 'right' : 'left';
-  const accent = t.accent || '#6D28FF';
+  const accent = t.accent || '#10a37f';
   root.style.setProperty('--accent', accent);
 
   let style = document.getElementById('user-css');

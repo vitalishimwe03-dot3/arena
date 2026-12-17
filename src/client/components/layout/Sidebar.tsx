@@ -19,6 +19,15 @@ interface SidebarProps {
   onSelectConversation?: (id: string) => void;
 }
 
+function formatTime(ts?: string) {
+  if (!ts) return '';
+  const d = new Date(ts);
+  if (Number.isNaN(d.getTime())) return '';
+  return d.toLocaleString(undefined, {
+    month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit',
+  });
+}
+
 function groupLabel(iso: string) {
   const d = new Date(iso);
   const now = new Date();
@@ -125,6 +134,47 @@ export function Sidebar({ onToggle, onNewChat, onSelectConversation }: SidebarPr
     }
   };
 
+  const exportConversation = (c: Conversation) => {
+    const agent = agents.find((a) => a.id === c.agentId);
+    const lines: string[] = [];
+    lines.push(`# ${c.title}`);
+    lines.push('');
+    lines.push(`Agent: ${agent?.name || 'Unknown'} · ${formatTime(c.createdAt)}`);
+    lines.push(`Updated: ${formatTime(c.updatedAt || c.createdAt)}`);
+    lines.push('');
+    lines.push('---');
+    lines.push('');
+
+    for (const m of c.messages) {
+      if (m.role === 'tool' || m.role === 'system') continue;
+      const who = m.role === 'user' ? 'You' : agent?.name || 'Assistant';
+      lines.push(`## ${who}`);
+      lines.push('');
+      lines.push(m.content);
+      lines.push('');
+      if (m.sources?.length) {
+        lines.push('Sources:');
+        for (const s of m.sources) {
+          lines.push(`- ${s.documentName}` + (s.preview ? ` — ${s.preview.slice(0, 120)}` : ''));
+        }
+        lines.push('');
+      }
+      lines.push('---');
+      lines.push('');
+    }
+
+    const blob = new Blob([lines.join('\n')], { type: 'text/markdown; charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${c.title.replace(/[^a-z0-9]+/gi, '-').slice(0, 60)}.md`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+    addToast({ type: 'success', message: 'Conversation exported' });
+  };
+
   const loadFiles = async (path: string) => {
     if (!currentAgentId) return;
     setFilesLoading(true);
@@ -228,7 +278,7 @@ export function Sidebar({ onToggle, onNewChat, onSelectConversation }: SidebarPr
           onClick={() => { onNewChat?.(); if (window.innerWidth < 1024) setSidebarOpen(false); }}
           className="flex w-full items-center gap-2.5 rounded-xl border border-border bg-surface px-3 py-2.5 text-sm font-medium hover:border-accent/50 hover:bg-surface-2 transition-colors"
         >
-          <Icons.Plus className="w-4.5 h-4.5 text-accent-text" />
+          <Icons.Plus className="w-4 h-4 text-accent-text" />
           <span>New chat</span>
           <span className="ml-auto text-[10px] text-muted border border-border rounded px-1.5 py-0.5 hidden sm:inline">Ctrl K</span>
         </button>
@@ -374,6 +424,7 @@ export function Sidebar({ onToggle, onNewChat, onSelectConversation }: SidebarPr
                       >
                         <MenuItem icon={<Icons.Edit className="w-4 h-4" />} onClick={() => { setRenameTarget(c); setRenameValue(c.title); }}>Rename</MenuItem>
                         <MenuItem icon={<Icons.Archive className="w-4 h-4" />} onClick={() => void doArchiveToggle(c)}>{c.archived ? 'Restore' : 'Archive'}</MenuItem>
+                        <MenuItem icon={<Icons.Download className="w-4 h-4" />} onClick={() => void exportConversation(c)}>Export</MenuItem>
                         <MenuItem icon={<Icons.Trash className="w-4 h-4" />} danger onClick={() => setDeleteTarget(c)}>Delete</MenuItem>
                       </Dropdown>
                     </li>
@@ -391,15 +442,15 @@ export function Sidebar({ onToggle, onNewChat, onSelectConversation }: SidebarPr
 
       <div className="border-t border-border-soft px-3 py-2.5 space-y-0.5">
         <button type="button" onClick={() => navigate('/app/settings')} className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm text-text-soft hover:bg-surface-2 transition-colors">
-          <Icons.Settings className="w-4.5 h-4.5" /> Settings
+          <Icons.Settings className="w-4 h-4" /> Settings
         </button>
         {user?.role === 'admin' || user?.isPlatformAdmin ? (
           <button type="button" onClick={() => navigate('/app/admin')} className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm text-text-soft hover:bg-surface-2 transition-colors">
-            <Icons.Shield className="w-4.5 h-4.5" /> Admin
+            <Icons.Shield className="w-4 h-4" /> Admin
           </button>
         ) : null}
         <button type="button" onClick={toggleTheme} className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm text-text-soft hover:bg-surface-2 transition-colors">
-          {theme === 'dark' ? <Icons.Sun className="w-4.5 h-4.5" /> : <Icons.Moon className="w-4.5 h-4.5" />}
+          {theme === 'dark' ? <Icons.Sun className="w-4 h-4" /> : <Icons.Moon className="w-4 h-4" />}
           {theme === 'dark' ? 'Light mode' : 'Dark mode'}
         </button>
       </div>

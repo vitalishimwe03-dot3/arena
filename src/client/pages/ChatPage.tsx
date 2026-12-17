@@ -13,7 +13,7 @@ import { Icons } from '../components/layout/Icons';
 import { Skeleton } from '../components/ui/index';
 import { chatApi, agentsApi, toolsApi, guestApi, meApi, authApi, ApiError } from '../lib/api';
 import type { Message, Source } from '../types/api';
-import type { PendingTool } from '../types/chat';
+import type { AgentMode, PendingTool } from '../types/chat';
 import { AGENT_MODES } from '../types/chat';
 
 const SUGGESTIONS = [
@@ -51,12 +51,14 @@ export function ChatPage() {
   const conversation = useChatStore((s) => s.conversation);
   const setConversation = useChatStore((s) => s.setConversation);
   const addConversation = useChatStore((s) => s.addConversation);
+  const updateConversationTitle = useChatStore((s) => s.updateConversationTitle);
   const setCurrentConversation = useChatStore((s) => s.setCurrentConversation);
   const agents = useChatStore((s) => s.agents);
   const setAgents = useChatStore((s) => s.setAgents);
   const currentAgentId = useChatStore((s) => s.currentAgentId);
   const setCurrentAgent = useChatStore((s) => s.setCurrentAgent);
   const mode = useChatStore((s) => s.mode);
+  const setMode = useChatStore((s) => s.setMode);
   const messages = useChatStore((s) => s.messages);
   const setMessages = useChatStore((s) => s.setMessages);
   const addMessage = useChatStore((s) => s.addMessage);
@@ -174,7 +176,7 @@ export function ChatPage() {
   React.useEffect(() => {
     const el = scrollRef.current;
     if (!el) return;
-    if (stickRef.current) el.scrollTop = el.scrollHeight;
+    if (stickRef.current && visibleMessages.length > 0) el.scrollTop = el.scrollHeight;
   }, [visibleMessages, pendingTools.length, booted]);
 
   const onScroll = () => {
@@ -233,6 +235,87 @@ export function ChatPage() {
   const sendText = React.useCallback(async (raw: string, opts?: { attachments?: { name: string; text: string }[]; replaceConversationId?: string }) => {
     const text = raw.trim();
     const attachments = opts?.attachments ?? draftAttachments.filter((a) => !a.error).map((a) => ({ name: a.name, text: a.text }));
+
+    // ---------- Slash commands ----------
+    if (text.startsWith('/')) {
+      const [cmd, ...rest] = text.slice(1).split(/\s+/);
+      const arg = rest.join(' ').trim();
+
+      const handleCommand = (command: string, argument: string) => {
+        switch (command) {
+          case 'new':
+            newChat();
+            addToast({ type: 'info', message: 'Started a new conversation' });
+            return true;
+          case 'clear':
+            if (conversation?.id) {
+              setMessages([]);
+              updateConversationTitle(conversation.id, 'New conversation');
+              addToast({ type: 'info', message: 'Conversation cleared' });
+            } else {
+              setMessages([]);
+              addToast({ type: 'info', message: 'Messages cleared' });
+            }
+            return true;
+          case 'mode': {
+            const validModes: AgentMode[] = ['ask', 'plan', 'build'];
+            if (!argument || !validModes.includes(argument as AgentMode)) {
+              addToast({ type: 'error', message: `Usage: /mode ${validModes.join('|')}` });
+              return true;
+            }
+            setMode(argument as AgentMode);
+            addToast({ type: 'success', message: `Mode set to ${argument}` });
+            return true;
+          }
+          case 'agent': {
+            if (!argument) {
+              addToast({ type: 'error', message: 'Usage: /agent <name or id>' });
+              return true;
+            }
+            const target = agents.find(
+              (a) => a.id === argument || a.name?.toLowerCase() === argument.toLowerCase()
+            );
+            if (!target) {
+              addToast({ type: 'error', message: `Agent not found: ${argument}` });
+              return true;
+            }
+            setCurrentAgent(target.id);
+            addToast({ type: 'success', message: `Agent switched to ${target.name}` });
+            return true;
+          }
+          case 'help': {
+            const help = [
+              '/new — Start a new conversation',
+              '/clear — Clear the current conversation',
+              '/mode <ask|plan|build> — Switch assistant mode',
+              '/agent <name|id> — Switch AI agent',
+              '/help — Show this help',
+            ].join('\n');
+            addMessage({
+              id: `local-slash-help-${Date.now()}`,
+              role: 'assistant',
+              content: `\`\`\`\n${help}\n\`\`\``,
+              ts: new Date().toISOString(),
+              toolCalls: [],
+              sources: [],
+            });
+            setActiveStream(null);
+            setStreamingState(false);
+            return true;
+          }
+          default:
+            addToast({ type: 'error', message: `Unknown command: /${command}. Type /help for commands.` });
+            return true;
+        }
+      };
+
+      if (handleCommand(cmd, arg)) {
+        clearDraftAttachments();
+        textareaFocus();
+        return;
+      }
+    }
+
     const agentId = currentAgent?.id || currentAgentId || agents[0]?.id;
     if (!agentId) {
       setChatError('No AI agent is available yet. Ask an admin to configure a provider and agent, then try again.');
@@ -371,6 +454,7 @@ export function ChatPage() {
     navigate, currentAgent, currentAgentId, agents, draftAttachments, mode,
     setChatError, setStreamingState, setComposerBusy, setActiveStream, setStreamAbort,
     setMessages, updateMessage, setCurrentConversation, setConversation, addConversation,
+    updateConversationTitle, setMode, setCurrentAgent, addMessage,
     setGuestRemaining, applyToolEvent, refreshConversations, refreshPending, addToast,
   ]);
 
@@ -495,40 +579,37 @@ export function ChatPage() {
             <Skeleton className="h-24 w-full" />
           </div>
         ) : isEmpty ? (
-          <div className="mx-auto flex min-h-full max-w-3xl flex-col items-center justify-center px-4 py-10 text-center fade-up">
-            <BrandLogo size="lg" className="mb-4" />
-            <h1 className="text-3xl sm:text-4xl font-bold tracking-tight">
+          <div className="mx-auto flex min-h-full max-w-3xl flex-col items-center justify-center px-4 py-6 text-center fade-up">
+            <BrandLogo size="md" className="mb-3" />
+            <h1 className="text-2xl sm:text-3xl font-bold tracking-tight">
               {greeting(user?.name)}
             </h1>
-            <p className="mt-2 text-muted max-w-xl">
+            <p className="mt-1.5 text-sm sm:text-base text-muted max-w-xl">
               {currentAgent
                 ? <>I’m running as <span className="text-text font-medium">{currentAgent.name}</span>{currentAgent.model ? <> using <span className="text-text font-medium">{currentAgent.model}</span></> : null}. Ask me anything, or attach a document to analyze.</>
                 : 'Ask me anything to get started.'}
             </p>
             {isGuest ? (
-              <div className="mt-4 flex flex-wrap items-center justify-center gap-2 rounded-full border border-border bg-surface-2 px-4 py-2 text-xs text-text-soft">
+              <div className="mt-3 flex flex-wrap items-center justify-center gap-2 rounded-full border border-border bg-surface-2 px-4 py-2 text-xs text-text-soft">
                 <Icons.Lock className="w-3.5 h-3.5 text-accent-text" />
                 <span>You’re browsing as a guest{effectiveRemaining != null ? ` — ${effectiveRemaining} message${effectiveRemaining === 1 ? '' : 's'} left` : ''}. </span>
                 <button type="button" onClick={() => navigate('/login')} className="font-semibold text-accent-text hover:underline">Sign in to save chats</button>
               </div>
             ) : null}
-            <div className="mt-8 grid w-full grid-cols-1 sm:grid-cols-2 gap-3 text-left">
+            <div className="mt-5 grid w-full grid-cols-1 sm:grid-cols-2 gap-2.5 text-left">
               {SUGGESTIONS.map((s) => (
                 <button
                   key={s.title}
                   type="button"
                   onClick={() => void sendText(s.prompt)}
-                  className="suggestion-card rounded-2xl border border-border bg-surface px-4 py-3.5 text-left"
+                  className="suggestion-card rounded-xl border border-border bg-surface px-4 py-3 text-left"
                 >
                   <span className="text-lg" aria-hidden="true">{s.icon}</span>
-                  <span className="block mt-1.5 text-sm font-semibold">{s.title}</span>
+                  <span className="block mt-1 text-sm font-semibold">{s.title}</span>
                   <span className="block mt-0.5 text-sm text-muted leading-snug">{s.prompt}</span>
                 </button>
               ))}
             </div>
-            <p className="mt-8 text-[11px] text-muted max-w-md">
-              PeaceAi can make mistakes. Verify important information. Files you attach are processed by your workspace backend — PDF, DOCX, TXT, CSV, JSON and code files are supported.
-            </p>
           </div>
         ) : (
           <div className="mx-auto max-w-3xl px-4 py-6 sm:py-8">
