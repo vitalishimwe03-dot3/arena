@@ -3,9 +3,20 @@ services:
     name: peaceai
     runtime: node
     plan: free
-    buildCommand: npm ci && npm run build
+    buildCommand: npm ci --include=dev && npm run build
     startCommand: npm start
     healthCheckPath: /api/health
     envVars:
       - key: NODE_ENV
         value: production
+      # Encrypts provider API keys and signs sessions. generateValue makes
+      # Render create and persist it, so it survives redeploys.
+      - key: PEACEAI_SECRET
+        generateValue: true
+      # Used to build password-reset links in emails.
+      - key: PEACEAI_PUBLIC_URL
+        value: https://peaceai.onrender.com
+      # NOTE: Render's free plan has an ephemeral filesystem - the SQLite
+      # database under PEACEAI_DATA_DIR is wiped on every redeploy.
+      # To persist data, upgrade to a paid plan and attach a disk
+      # (mountPath: /var/data, then set PEACEAI_DATA_DIR=/var/data).
